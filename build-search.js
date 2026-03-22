@@ -1,7 +1,7 @@
 const fs = require('fs');
 
 const SEARCH_TEMPLATE = './search-template.html';
-const SEARCH_OUTPUT = './search.html';
+const SEARCH_OUTPUT = './index.html';
 
 // Copy template to output (data is loaded dynamically via fetch)
 console.log('Building search.html...');
