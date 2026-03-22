@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dictionary Word Search</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 0 auto;
+            padding: 20px;
+            background-color: #f5f5f5;
+        }
+        
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        
+        h1 {
+            color: #333;
+            text-align: center;
+            margin-bottom: 30px;
+        }
+        
+        .search-box {
+            position: relative;
+            display: flex;
+            margin-bottom: 20px;
+        }
+        
+        #wordInput {
+            flex-grow: 1;
+            padding: 12px;
+            font-size: 16px;
+            border: 1px solid #ddd;
+            border-radius: 4px 0 0 4px;
+        }
+        
+        #searchButton {
+            padding: 12px 20px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 0 4px 4px 0;
+            cursor: pointer;
+            font-size: 16px;
+        }
+        
+        #searchButton:hover {
+            background-color: #45a049;
+        }
+        
+        #searchButton:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+        
+        .autocomplete-dropdown {
+            position: absolute;
+            top: 100%;
+            left: 0;
+            right: 0;
+            max-height: 250px;
+            overflow-y: auto;
+            background-color: white;
+            border: 1px solid #ddd;
+            border-top: none;
+            border-radius: 0 0 4px 4px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            z-index: 1000;
+            display: none;
+        }
+        
+        .autocomplete-dropdown.show {
+            display: block;
+        }
+        
+        .autocomplete-item {
+            padding: 10px 12px;
+            cursor: pointer;
+            font-size: 15px;
+            border-bottom: 1px solid #f0f0f0;
+        }
+        
+        .autocomplete-item:last-child {
+            border-bottom: none;
+        }
+        
+        .autocomplete-item:hover,
+        .autocomplete-item.active {
+            background-color: #e8f5e9;
+        }
+        
+        .autocomplete-item .match-highlight {
+            font-weight: bold;
+            color: #2e7d32;
+        }
+        
+        .autocomplete-item .word-text {
+            color: #333;
+        }
+        
+        #result {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f9f9f9;
+            border-left: 4px solid #4CAF50;
+            display: none;
+        }
+        
+        #loading {
+            display: none;
+            text-align: center;
+            margin-top: 20px;
+        }
+        
+        .error {
+            color: red;
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #ffecec;
+            border-left: 4px solid red;
+        }
+        
+        .success {
+            color: green;
+            font-weight: bold;
+        }
+        
+        .info {
+            margin-top: 10px;
+            color: #666;
+        }
+        
+        #status {
+            margin-bottom: 20px;
+            padding: 10px;
+            border-radius: 4px;
+            text-align: center;
+        }
+        
+        .status-loading {
+            background-color: #fff3cd;
+            color: #856404;
+        }
+        
+        .status-ready {
+            background-color: #d4edda;
+            color: #155724;
+        }
+        
+        .status-error {
+            background-color: #f8d7da;
+            color: #721c24;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>📖 Dictionary Word Search</h1>
+        
+        <div id="status" class="status-loading">Loading dictionary data...</div>
+        
+        <div class="search-box">
+            <input type="text" id="wordInput" placeholder="Enter a word to search..." autocomplete="off" disabled>
+            <button id="searchButton" disabled>Search</button>
+            <div class="autocomplete-dropdown" id="autocompleteDropdown"></div>
+        </div>
+        
+        <div id="loading">Searching...</div>
+        
+        <div id="result"></div>
+    </div>
+
+    <script>
+        // Dictionary data loaded from dictionary-output.json
+        let dictionaryData = null;
+        let allWords = []; // Sorted unique word list for autocomplete
+        let activeAutocompleteIndex = -1;
+        
+        // DOM elements
+        const wordInput = document.getElementById('wordInput');
+        const searchButton = document.getElementById('searchButton');
+        const resultDiv = document.getElementById('result');
+        const loadingDiv = document.getElementById('loading');
+        const statusDiv = document.getElementById('status');
+        const autocompleteDropdown = document.getElementById('autocompleteDropdown');
+        
+        // Load dictionary data from JSON file
+        async function loadDictionary() {
+            statusDiv.className = 'status-loading';
+            statusDiv.textContent = '⟳ Loading dictionary data...';
+            wordInput.disabled = true;
+            searchButton.disabled = true;
+            
+            try {
+                const response = await fetch('dictionary-output.json');
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+                }
+                dictionaryData = await response.json();
+                initDictionary();
+            } catch (error) {
+                statusDiv.className = 'status-error';
+                statusDiv.textContent = `✗ Failed to load dictionary: ${error.message}`;
+                console.error('Failed to load dictionary-output.json:', error);
+            }
+        }
+        
+        // Initialize with loaded data
+        function initDictionary() {
+            if (!dictionaryData) {
+                statusDiv.className = 'status-error';
+                statusDiv.textContent = '✗ No dictionary data found. Make sure dictionary-output.json exists.';
+                return;
+            }
+            
+            // Build sorted unique word list for autocomplete
+            const wordSet = new Set();
+            for (const page of dictionaryData) {
+                if (!page || !Array.isArray(page)) continue;
+                for (const entry of page) {
+                    if (entry && entry.word) {
+                        wordSet.add(entry.word.toLowerCase());
+                    }
+                }
+            }
+            allWords = Array.from(wordSet).sort();
+            
+            // Count only non-null pages (actual content, not missing gaps)
+            const filledPages = dictionaryData.filter(page => page !== null && page !== undefined).length;
+            const totalPages = dictionaryData.length;
+            
+            statusDiv.className = 'status-ready';
+            if (filledPages < totalPages) {
+                statusDiv.textContent = `✓ Dictionary loaded: ${filledPages} pages with data (${totalPages - filledPages} pages missing)`;
+            } else {
+                statusDiv.textContent = `✓ Dictionary loaded: ${filledPages} pages`;
+            }
+            
+            // Enable search
+            wordInput.disabled = false;
+            searchButton.disabled = false;
+            wordInput.focus();
+        }
+        
+        // Autocomplete: show matching words as user types
+        function updateAutocomplete(query) {
+            if (!query || query.length === 0 || allWords.length === 0) {
+                hideAutocomplete();
+                return;
+            }
+            
+            const lowerQuery = query.toLowerCase();
+            // Find words that start with the query (case-insensitive), limit to 20
+            const matches = allWords.filter(w => w.startsWith(lowerQuery)).slice(0, 20);
+            
+            if (matches.length === 0) {
+                hideAutocomplete();
+                return;
+            }
+            
+            activeAutocompleteIndex = -1;
+            autocompleteDropdown.innerHTML = '';
+            
+            matches.forEach((word, index) => {
+                const item = document.createElement('div');
+                item.className = 'autocomplete-item';
+                item.dataset.index = index;
+                
+                // Highlight the matched portion
+                const matchLen = lowerQuery.length;
+                const highlighted = `<span class="match-highlight">${escapeHtml(word.substring(0, matchLen))}</span><span class="word-text">${escapeHtml(word.substring(matchLen))}</span>`;
+                item.innerHTML = highlighted;
+                
+                item.addEventListener('mousedown', function(e) {
+                    e.preventDefault(); // Prevent blur before click registers
+                    selectAutocompleteWord(word);
+                });
+                
+                autocompleteDropdown.appendChild(item);
+            });
+            
+            autocompleteDropdown.classList.add('show');
+        }
+        
+        function hideAutocomplete() {
+            autocompleteDropdown.classList.remove('show');
+            autocompleteDropdown.innerHTML = '';
+            activeAutocompleteIndex = -1;
+        }
+        
+        function selectAutocompleteWord(word) {
+            wordInput.value = word;
+            hideAutocomplete();
+            wordInput.focus();
+            searchWord(word);
+        }
+        
+        function navigateAutocomplete(direction) {
+            const items = autocompleteDropdown.querySelectorAll('.autocomplete-item');
+            if (items.length === 0) return;
+            
+            // Remove active from current
+            if (activeAutocompleteIndex >= 0 && activeAutocompleteIndex < items.length) {
+                items[activeAutocompleteIndex].classList.remove('active');
+            }
+            
+            activeAutocompleteIndex += direction;
+            
+            // Wrap around
+            if (activeAutocompleteIndex < 0) activeAutocompleteIndex = items.length - 1;
+            if (activeAutocompleteIndex >= items.length) activeAutocompleteIndex = 0;
+            
+            items[activeAutocompleteIndex].classList.add('active');
+            items[activeAutocompleteIndex].scrollIntoView({ block: 'nearest' });
+            
+            // Update input with the hovered word
+            const hoveredWord = allWords.filter(w => w.startsWith(wordInput.value.toLowerCase()))[activeAutocompleteIndex];
+            if (hoveredWord) {
+                wordInput.value = hoveredWord;
+            }
+        }
+        
+        // Function to search for a word in the dictionary
+        function searchWord(word) {
+            if (!dictionaryData) {
+                showError('Dictionary data not loaded yet.');
+                return;
+            }
+            
+            if (!word || word.trim() === '') {
+                showError('Please enter a word to search.');
+                return;
+            }
+            
+            word = word.trim().toLowerCase();
+            resultDiv.style.display = 'none';
+            loadingDiv.style.display = 'block';
+            
+            // Use setTimeout to allow the loading state to render
+            setTimeout(() => {
+                try {
+                    let found = false;
+                    const results = [];
+                    
+                    // Iterate through each page in the dictionary
+                    for (let pageIndex = 0; pageIndex < dictionaryData.length; pageIndex++) {
+                        const page = dictionaryData[pageIndex];
+                        
+                        // Skip null/empty pages (missing data)
+                        if (!page || !Array.isArray(page)) continue;
+                        
+                        // Iterate through each word definition on the page
+                        for (let wordIndex = 0; wordIndex < page.length; wordIndex++) {
+                            const entry = page[wordIndex];
+                            if (!entry) continue;
+                            
+                            // Check if the word matches (case-insensitive)
+                            if (entry.word && entry.word.toLowerCase() === word) {
+                                results.push({
+                                    pageNumber: pageIndex + 1,
+                                    position: wordIndex + 1,
+                                    word: entry.word,
+                                    definition: entry.definition
+                                });
+                                found = true;
+                            }
+                        }
+                    }
+                    
+                    if (found) {
+                        if (results.length === 1) {
+                            const r = results[0];
+                            displayResult(r.pageNumber, r.position, r.word, r.definition);
+                        } else {
+                            displayMultipleResults(results);
+                        }
+                    } else {
+                        resultDiv.style.display = 'block';
+                        resultDiv.innerHTML = `<p class="error">Word "<strong>${escapeHtml(word)}</strong>" not found in the dictionary.</p>`;
+                    }
+                } catch (error) {
+                    showError(`An error occurred during search: ${error.message}`);
+                } finally {
+                    loadingDiv.style.display = 'none';
+                }
+            }, 100);
+        }
+        
+        // Function to display a single search result
+        function displayResult(pageNumber, position, word, definition) {
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = `
+                <p class="success">Word "<strong>${escapeHtml(word)}</strong>" found!</p>
+                <p><strong>Page:</strong> ${pageNumber}</p>
+                <p><strong>Position:</strong> ${position} (the ${getOrdinal(position)} word on the page)</p>
+                <p><strong>Definition:</strong> ${escapeHtml(definition)}</p>
+            `;
+        }
+        
+        // Function to display multiple results (same word on different pages)
+        function displayMultipleResults(results) {
+            let html = `<p class="success">Word "<strong>${escapeHtml(results[0].word)}</strong>" found ${results.length} times!</p>`;
+            results.forEach((r, i) => {
+                html += `
+                    <div style="margin-top: 10px; padding-top: 10px; ${i > 0 ? 'border-top: 1px solid #ddd;' : ''}">
+                        <p><strong>Page:</strong> ${r.pageNumber} &nbsp;|&nbsp; <strong>Position:</strong> ${r.position} (the ${getOrdinal(r.position)} word)</p>
+                        <p><strong>Definition:</strong> ${escapeHtml(r.definition)}</p>
+                    </div>
+                `;
+            });
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = html;
+        }
+        
+        // Function to show error messages
+        function showError(message) {
+            resultDiv.style.display = 'block';
+            resultDiv.innerHTML = `<p class="error">${message}</p>`;
+            loadingDiv.style.display = 'none';
+        }
+        
+        // Helper function to get ordinal numbers (1st, 2nd, 3rd, etc.)
+        function getOrdinal(number) {
+            const suffixes = ["th", "st", "nd", "rd"];
+            const remainder = number % 100;
+            return number + (suffixes[(remainder - 20) % 10] || suffixes[remainder] || suffixes[0]);
+        }
+        
+        // Helper to escape HTML and prevent XSS
+        function escapeHtml(text) {
+            if (!text) return '';
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+        
+        // Event listener for search button
+        searchButton.addEventListener('click', function() {
+            hideAutocomplete();
+            searchWord(wordInput.value);
+        });
+        
+        // Input event for autocomplete
+        wordInput.addEventListener('input', function() {
+            updateAutocomplete(wordInput.value.trim());
+        });
+        
+        // Keyboard navigation for autocomplete
+        wordInput.addEventListener('keydown', function(event) {
+            if (autocompleteDropdown.classList.contains('show')) {
+                if (event.key === 'ArrowDown') {
+                    event.preventDefault();
+                    navigateAutocomplete(1);
+                } else if (event.key === 'ArrowUp') {
+                    event.preventDefault();
+                    navigateAutocomplete(-1);
+                } else if (event.key === 'Enter') {
+                    // If an item is active via keyboard, search for it
+                    if (activeAutocompleteIndex >= 0) {
+                        event.preventDefault();
+                        hideAutocomplete();
+                        searchWord(wordInput.value);
+                    }
+                    // Otherwise let the default Enter handler run
+                } else if (event.key === 'Escape') {
+                    hideAutocomplete();
+                }
+            }
+        });
+        
+        // Hide autocomplete when input loses focus (with small delay for click to register)
+        wordInput.addEventListener('blur', function() {
+            setTimeout(hideAutocomplete, 150);
+        });
+        
+        // Keep focus on input when clicking anywhere in the container
+        document.querySelector('.container').addEventListener('click', function(e) {
+            if (!e.target.closest('#searchButton') && !e.target.closest('.autocomplete-item')) {
+                wordInput.focus();
+            }
+        });
+        
+        // Load dictionary data on page load
+        loadDictionary();
+    </script>
+</body>
+</html>
